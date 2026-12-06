@@ -11,6 +11,12 @@ npm run dev      # local preview at http://localhost:5173
 npm run build    # production files in dist/
 ```
 
+## Live site
+
+https://khyati2006.github.io/My-Art-Website/
+
+Every push to `main` rebuilds and publishes it automatically (`.github/workflows/pages.yml`).
+
 ## Where things live
 
 | What | Where |

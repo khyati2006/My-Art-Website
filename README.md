@@ -27,7 +27,7 @@ Pages use hash links (`#work`, `#art-grey-wolf`, `#contact` and so on), so the s
 
 ## The look
 
-A dark, lamp-lit gallery wall: each work hangs in its own pool of warm light, and the artwork of the month sits in an arched shrine niche.
+A warm limewashed gallery wall: each work hangs on a white mat with a soft shadow, and the artwork of the month sits in an arched niche. The accent is deep bronze.
 
 ## Adding an artwork
 

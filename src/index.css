@@ -1,14 +1,14 @@
-/* World: a lamp-lit shrine gallery. The work is temple deities in charcoal on black, fine pencil,
-   and saturated acrylic; so the wall is warm soot-black, each hung work gets a pool of lamplight
-   from above (like a diya in a niche), and the one accent is lamp brass. The hero sits in an arched
-   niche taken from the carved arches in the drawings. "Daylight" switches to a limewashed wall
-   with white mats. Bodoni Moda for titles (catalogue plates), Hanken Grotesk for reading. */
+/* World: a limewashed gallery wall. The work is colourful acrylic, fine pencil on white, and
+   temple deities in charcoal on black; each piece hangs on a white mat with a soft shadow, so dark
+   and bright works both read as framed pieces on plaster. One accent, deep bronze. The hero sits
+   in an arched niche taken from the carved arches in the drawings. Bodoni Moda for titles
+   (catalogue plates), Hanken Grotesk for reading. */
 @font-face{font-family:"Bodoni Moda";font-style:normal;font-weight:400 900;font-display:swap;src:url("./fonts/bodoni-moda-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:"Bodoni Moda";font-style:normal;font-weight:400 900;font-display:swap;src:url("./fonts/bodoni-moda-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+20A0-20C4,U+A720-A7FF}
 @font-face{font-family:"Hanken Grotesk";font-style:normal;font-weight:100 900;font-display:swap;src:url("./fonts/hanken-grotesk-latin.woff2") format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 @font-face{font-family:"Hanken Grotesk";font-style:normal;font-weight:100 900;font-display:swap;src:url("./fonts/hanken-grotesk-latin-ext.woff2") format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+1E00-1E9F,U+20A0-20C4,U+A720-A7FF}
 
-:root{color-scheme:dark;
+:root{color-scheme:light;
  --paper:light-dark(#ece7dd,#12100e);--ink:light-dark(#1f1b16,#f1eadd);--pencil:light-dark(#5e564b,#a99f91);
  --rule:light-dark(#d1c8b8,#2c2721);--wash:light-dark(#e2dbcd,#1a1714);--mat:light-dark(#fbf9f4,#0c0b0a);
  --ultra:light-dark(#86560e,#e3a940);--on-ultra:light-dark(#ffffff,#1c1306);--field:light-dark(#2a2118,#1d1711);

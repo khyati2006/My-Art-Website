@@ -113,17 +113,12 @@ function Newsletter({ id, dark }) {
 
 /* ---------- header / footer ---------- */
 const NAV = [['work', 'Collection'], ['about', 'About'], ['process', 'Behind the art'], ['journal', 'Journal'], ['contact', 'Contact']]
-function Header({ view, favs, theme, setTheme }) {
-  const day = theme === 'light'
+function Header({ view, favs }) {
   return <header className="top">
     <p className="preview-bar">Preview: sizes, prices, reviews and contact details are placeholders until confirmed.</p>
     <div className="bar">
       <a href="#home" className="brand" aria-label="K, home"><span className="k">K</span><span className="brand-sub">{ARTIST.tagline}</span></a>
       <nav aria-label="Main">{NAV.map(([h, n]) => <a key={h} href={'#' + h} aria-current={view === h ? 'page' : undefined}>{n}</a>)}</nav>
-      <button type="button" className="lamp" aria-pressed={day} onClick={() => setTheme(day ? 'dark' : 'light')} title={day ? 'Switch to the evening gallery' : 'Switch to daylight'}>
-        <svg viewBox="0 0 24 24" aria-hidden="true">{day ? <><circle cx="12" cy="12" r="4.2" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M12 2.5v2.6M12 18.9v2.6M2.5 12h2.6M18.9 12h2.6M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8" stroke="currentColor" strokeWidth="1.6" /></> : <path d="M12 3c2 3.2 4.6 5.6 4.6 9.2A4.6 4.6 0 0 1 12 16.8a4.6 4.6 0 0 1-4.6-4.6C7.4 8.6 10 6.2 12 3zM6 19.5h12M8.5 21.5h7" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />}</svg>
-        <span>{day ? 'Daylight' : 'Lamplight'}</span>
-      </button>
       <a className="saved" href="#saved" aria-label={`Saved artworks: ${favs.length}`}><Heart on={favs.length > 0} /><span>{favs.length}</span></a>
     </div>
   </header>
@@ -559,8 +554,6 @@ function ListPage({ title, lead, list, favs, toggle, empty }) {
 export default function App() {
   const h = useHash()
   const [favs, setFavs] = useStored('k-favs', [])
-  const [theme, setTheme] = useStored('k-theme', 'dark')
-  useEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
   const toggle = useCallback(s => setFavs(f => f.includes(s) ? f.filter(x => x !== s) : [...f, s]), [setFavs])
   const [msg, setMsg] = useState('')
   const toggleAnnounce = s => { toggle(s); setMsg(favs.includes(s) ? `${bySlug(s).t} removed from saved` : `${bySlug(s).t} saved`) }
@@ -583,7 +576,7 @@ export default function App() {
   return <>
     <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true"><filter id="outline" colorInterpolationFilters="sRGB"><feColorMatrix type="saturate" values="0" /><feConvolveMatrix order="3" kernelMatrix="-1 -1 -1 -1 8 -1 -1 -1 -1" preserveAlpha="true" /><feComponentTransfer><feFuncR type="linear" slope="-5" intercept="1" /><feFuncG type="linear" slope="-5" intercept="1" /><feFuncB type="linear" slope="-5" intercept="1" /></feComponentTransfer></filter></svg>
     <button type="button" className="skip" onClick={() => { const m = document.getElementById('main'); m.focus(); m.scrollIntoView() }}>Skip to content</button>
-    <Header view={view} favs={favs} theme={theme} setTheme={setTheme} />
+    <Header view={view} favs={favs} />
     <main id="main" tabIndex={-1} key={h}>{page}</main>
     <Footer />
     <p className="sr" aria-live="polite">{msg}</p>

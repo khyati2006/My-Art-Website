@@ -27,7 +27,7 @@ Pages use hash links (`#work`, `#art-grey-wolf`, `#contact` and so on), so the s
 
 ## The look
 
-A dark, lamp-lit gallery wall: each work hangs in its own pool of warm light, and the artwork of the month sits in an arched shrine niche. The Daylight button in the header switches to a pale limewash wall with white mats; the choice is remembered.
+A dark, lamp-lit gallery wall: each work hangs in its own pool of warm light, and the artwork of the month sits in an arched shrine niche.
 
 ## Adding an artwork
 

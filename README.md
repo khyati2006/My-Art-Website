@@ -1,6 +1,6 @@
-# K: drawings and paintings
+# K: drawings and paintings by Khyati
 
-Portfolio and enquiry site for an artist working in pencil, charcoal and acrylic.
+Portfolio and enquiry site for an artist working in pencil, charcoal, acrylic and mandala ink.
 Built with React and Vite; it compiles to a static site that can be hosted anywhere.
 
 ## Run it
@@ -15,16 +15,29 @@ npm run build    # production files in dist/
 
 | What | Where |
 | --- | --- |
-| All text: artworks, prices, reviews, journal, FAQ, contact details | `src/data.js` |
+| All text: artworks, prices, sizes, reviews, journal, FAQ, contact details | `src/data.js` |
 | Artwork images (`name.webp` large, `name-s.webp` small) | `public/art/` |
+| Which original photo becomes which image | `scripts/images.txt` |
+| Pixel size of each image (keeps the layout steady while images load) | `src/dims.json` |
 | Colour palettes measured from each image | `src/palettes.json` (regenerate with `node scripts/palettes.mjs`, needs ffmpeg) |
 | Pages and components | `src/App.jsx` |
 | Design (colours, type, layout) | `src/index.css` |
 
-Pages use hash links (`#work`, `#art-two-heads`, `#contact` and so on), so the site works from any folder or host.
+Pages use hash links (`#work`, `#art-grey-wolf`, `#contact` and so on), so the site works from any folder or host.
+
+## The look
+
+A dark, lamp-lit gallery wall: each work hangs in its own pool of warm light, and the artwork of the month sits in an arched shrine niche. The Daylight button in the header switches to a pale limewash wall with white mats; the choice is remembered.
+
+## Adding an artwork
+
+1. Add the photo, then a line `name photoNumber` to `scripts/images.txt` and regenerate the images, `src/dims.json` and `src/palettes.json`.
+2. Add an entry to `ART` in `src/data.js`. `views` lists the photographs: the first is the main image, the rest show other angles, the frame, or a halfway stage. Each has an `img` name and a `label`.
+3. Fill in `w` and `h` (cm) and `p` (price in rupees) when known. Until every work has a size, the true-scale view stays hidden; until any work has a price, the price sorts stay hidden and works show "Price on request".
 
 ## Before going public
 
-- Replace every image in `public/art/` with photographs of the real artworks. The current ones are public-domain stand-ins from the Art Institute of Chicago (CC0), listed on the site's Image credits page.
-- Replace the sample prices, reviews, exhibitions and contact details in `src/data.js`, then remove the preview banner in `src/App.jsx`.
+- Confirm the titles, dates, sizes and prices in `src/data.js`.
+- Replace the sample reviews, exhibitions, About text, journal drafts and contact details (Instagram, email, WhatsApp), then remove the preview banner in `src/App.jsx`.
+- Swap the About photo for a photograph of the artist.
 - Forms prepare a message for WhatsApp, email or copying; connect a form or mailing service if messages should arrive automatically.

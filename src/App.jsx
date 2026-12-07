@@ -1,13 +1,20 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react'
-import { ART, ARTIST, MEDIA, REVIEWS, POSTS, FAQ } from './data.js'
+import { ART, ARTIST, MEDIA, REVIEWS, POSTS, FAQ, ACRYLIC_CATS, FRAMING } from './data.js'
 import PAL from './palettes.json'
+import COL from './colours.json'
+import PROC from './process.json'
 import DIMS from './dims.json'
 
 /* ---------- helpers ---------- */
 const inr = n => '₹' + n.toLocaleString('en-IN')
 ART.forEach(a => { a.img = a.views[0].img })
 const bySlug = s => ART.find(a => a.slug === s)
-const newest = [...ART].sort((a, b) => (b.date || '0').localeCompare(a.date || '0'))
+// Dated works newest first; undated works after them, in the order they are listed in data.js.
+const byNewest = (a, b) => (b.date || '0').localeCompare(a.date || '0') || ART.indexOf(a) - ART.indexOf(b)
+const byOldest = (a, b) => (!a.date) - (!b.date) || (a.date || '').localeCompare(b.date || '') || ART.indexOf(a) - ART.indexOf(b)
+const titleKey = t => t.replace(/^(the|a|an) /i, '')
+const byTitle = (a, b) => titleKey(a.t).localeCompare(titleKey(b.t), 'en', { sensitivity: 'base' })
+const newest = [...ART].sort(byNewest)
 const ratio = a => { const d = DIMS[a.img || a]; return d ? d[1] / d[0] : 1 }
 const src = (img, s) => `art/${img}${s ? '-s' : ''}.webp`
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -15,11 +22,41 @@ const when = a => a.date ? `${MONTHS[+a.date.slice(5, 7) - 1]} ${a.date.slice(0,
 const size = a => a.w ? `${a.w} × ${a.h} cm` : ''
 const metaLine = a => [`${MEDIA[a.m].name} on ${MEDIA[a.m].support}`, size(a), a.date?.slice(0, 4)].filter(Boolean).join(', ')
 const priceText = a => a.st === 'Available' ? (a.p ? inr(a.p) : 'Price on request') : a.st
+const sizePrice = a => [size(a) || 'Size on request', a.st === 'Available' ? (a.p ? inr(a.p) : 'Price on request') : null].filter(Boolean).join(' · ')
 const hasSizes = ART.every(a => a.w)
 const hasPrices = ART.some(a => a.p)
 const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16))
 const dist = (x, y) => { const a = hexRgb(x), b = hexRgb(y); return Math.hypot(a[0] - b[0], (a[1] - b[1]) * 1.2, a[2] - b[2]) }
-const colourScore = (a, hex) => Math.min(...(PAL[a.img] || []).map(s => dist(s.hex, hex) - s.share * 60))
+// Share of an artwork's pixels that read as a swatch colour (measured by scripts/colours.py).
+const colourShare = (a, hex) => (COL[a.img] || {})[hex] || 0
+// Which swatch a colour from an artwork's palette belongs to (same rules as scripts/colours.py).
+function swatchFor(hex) {
+  const [r, g, b] = hexRgb(hex).map(v => v / 255)
+  const lin = c => c > 0.04045 ? ((c + 0.055) / 1.055) ** 2.4 : c / 12.92
+  const y = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
+  const L = 116 * (y > 0.008856 ? Math.cbrt(y) : 7.787 * y + 16 / 116) - 16
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = (mx - mn) || 1e-6, sat = mx ? (mx - mn) / mx : 0
+  const h = 60 * (mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4)
+  let n
+  if (sat < 0.16 || mx < 0.13) n = L > 80 ? 'White' : L < 22 ? 'Black' : 'Grey'
+  else if (h >= 345 || h < 15) n = L > 62 ? 'Pink' : 'Red'
+  else if (h < 40) n = L < 45 ? 'Brown' : 'Orange'
+  else if (h < 70) n = L < 45 ? 'Brown' : 'Yellow'
+  else if (h < 160) n = L < 38 ? 'Dark green' : 'Green'
+  else if (h < 195) n = 'Teal'
+  else if (h < 250) n = L < 38 ? 'Navy' : 'Blue'
+  else if (h < 290) n = 'Purple'
+  else n = L > 50 ? 'Pink' : 'Purple'
+  return SEARCH_SWATCHES.find(([x]) => x === n)[1]
+}
+// Search: every word typed must match a word the artwork is described by.
+const STOP = new Set(['a', 'an', 'the', 'of', 'and', 'in', 'on', 'with', 'by', 'art', 'artwork', 'painting', 'drawing', 'sketch', 'piece', 'work', 'picture', 'k', 'khyati'])
+const stem = w => w.replace(/ies$/, 'y').replace(/([^s])s$/, '$1')
+const words = t => t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/).filter(Boolean)
+const hay = a => (a._h ||= words(`${a.t} ${a.d} ${a.mat} ${a.k || ''} ${MEDIA[a.m].name} ${MEDIA[a.m].long} ${a.cat ? a.cat.replace('-', ' ') : ''} ${a.framed ? 'framed' : ''} ${a.st}`).map(stem))
+// Words of 4+ letters also match longer words that start with them ("temp" finds temple); short words must match exactly.
+const matches = (a, q) => words(q).filter(w => !STOP.has(w)).map(stem).every(w => hay(a).some(h => w.length >= 4 ? h.startsWith(w) : h === w))
+const FRAME_HEX = { Black: '#1c1b1a', White: '#f7f5f0', 'Natural wood': '#c8a173', 'Walnut brown': '#5a3b26', Gold: '#c9a24a' }
 
 function useHash() {
   const get = () => location.hash.slice(1) || 'home'
@@ -66,16 +103,18 @@ function Strip({ a }) {
 }
 
 function Work({ a, favs, toggle, sizes = '(max-width: 600px) 90vw, 30vw' }) {
-  const on = favs.includes(a.slug)
+  const on = favs.includes(a.slug), more = a.views.length > 1
   return <article className="work">
-    <a href={'#art-' + a.slug} className="mount">
+    <a href={'#art-' + a.slug} className={'mount' + (more ? ' has-alt' : '')}>
       <img src={src(a.img, true)} srcSet={`${src(a.img, true)} 640w, ${src(a.img)} 1600w`} sizes={sizes} alt={`${a.t}, ${MEDIA[a.m].name.toLowerCase()}`} loading="lazy" style={{ aspectRatio: 1 / ratio(a) }} />
+      {more && <img className="alt" src={src(a.views[1].img, true)} alt="" aria-hidden="true" loading="lazy" />}
+      <span className="badges">{a.framed && <span className="badge">Framed</span>}{more && <span className="badge"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="13" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.7" /><path d="M8 3.5h11.5a1.5 1.5 0 0 1 1.5 1.5v11.5" fill="none" stroke="currentColor" strokeWidth="1.7" /></svg>{a.views.length} photos</span>}</span>
     </a>
     <div className="cap">
-      <div><h3><a href={'#art-' + a.slug}>{a.t}</a></h3><p className="meta">{metaLine(a)}</p></div>
+      <div><h3><a href={'#art-' + a.slug}>{a.t}</a></h3><p className="meta">{MEDIA[a.m].name} on {MEDIA[a.m].support}{a.date ? `, ${a.date.slice(0, 4)}` : ''}</p><p className="meta sp">{sizePrice(a)}</p></div>
       <button type="button" className={'fav' + (on ? ' on' : '')} aria-pressed={on} aria-label={(on ? 'Remove ' : 'Save ') + a.t} onClick={() => toggle(a.slug)}><Heart on={on} /></button>
     </div>
-    <p className="row-price"><span className="price">{a.st === 'Available' && a.p ? inr(a.p) : ''}</span>{a.views.length > 1 && <span className="views-n">{a.views.length} views</span>}<Status a={a} /></p>
+    <p className="row-price"><Status a={a} /></p>
   </article>
 }
 
@@ -112,7 +151,7 @@ function Newsletter({ id, dark }) {
 }
 
 /* ---------- header / footer ---------- */
-const NAV = [['work', 'Collection'], ['about', 'About'], ['process', 'Behind the art'], ['journal', 'Journal'], ['contact', 'Contact']]
+const NAV = [['work', 'Collection'], ['about', 'About'], ['process', 'Behind the art'], ['reviews', 'Reviews'], ['journal', 'Journal'], ['personalisations', 'Personalisations']]
 function Header({ view, favs }) {
   return <header className="top">
     <p className="preview-bar">Preview: sizes, prices, reviews and contact details are placeholders until confirmed.</p>
@@ -131,9 +170,9 @@ function Footer() {
         <p>Pencil, charcoal, acrylic and ink by {ARTIST.name}, made by hand in {ARTIST.city}.</p>
         <Newsletter id="n-foot" />
       </div>
-      <div><h4>Collection</h4><a href="#work">All artwork</a><a href="#work-pencil">Pencil sketches</a><a href="#work-charcoal">Charcoal art</a><a href="#work-acrylic">Acrylic paintings</a><a href="#work-ink">Mandala and ink</a><a href="#sold">Sold collection</a><a href="#saved">Saved</a></div>
+      <div><h4>Collection</h4><a href="#work">All artwork</a><a href="#work-pencil">Pencil sketches</a><a href="#work-charcoal">Charcoal art</a><a href="#work-acrylic">Acrylic paintings</a>{Object.entries(ACRYLIC_CATS).map(([k, n]) => <a key={k} className="sub" href={'#work-acrylic-' + k}>{n}</a>)}<a href="#work-ink">Mandala and ink</a><a href="#sold">Sold collection</a><a href="#saved">Saved</a></div>
       <div><h4>Studio</h4><a href="#about">About</a><a href="#process">Behind the art</a><a href="#journal">Journal</a><a href="#reviews">Reviews</a></div>
-      <div><h4>Contact</h4><a href="#faq">Questions</a><a href="#contact">Contact</a><a href={ARTIST.instagram} target="_blank" rel="noopener">Instagram</a><a href={`https://wa.me/${ARTIST.whatsapp}`} target="_blank" rel="noopener">WhatsApp</a></div>
+      <div><h4>Contact</h4><a href="#personalisations">Personalisations</a><a href="#faq">Questions</a><a href={ARTIST.instagram} target="_blank" rel="noopener">Instagram</a><a href={`https://wa.me/${ARTIST.whatsapp}`} target="_blank" rel="noopener">WhatsApp</a></div>
     </div>
     <p className="wrap fine">© 2026 {ARTIST.name}. All artworks and photographs on this site are the artist’s own. Please do not reproduce them without permission.</p>
   </footer>
@@ -174,6 +213,7 @@ function Home({ favs, toggle }) {
               <h3 className="h3"><a href={'#work-' + m}>{md.long}</a></h3>
               <Ramp m={m} big />
               <p>{md.line}</p>
+              {m === 'acrylic' && <p className="subcats">{Object.entries(ACRYLIC_CATS).map(([k, n]) => <a key={k} href={'#work-acrylic-' + k}>{n}<span>{ART.filter(x => x.cat === k).length}</span></a>)}</p>}
               <a className="link" href={'#work-' + m}>{count(m) === 1 ? 'See the work' : `See all ${count(m)} works`}<Arrow /></a>
             </div>
             <div className={'media-thumbs n' + Math.min(list.length, 3)}>
@@ -203,9 +243,14 @@ function Home({ favs, toggle }) {
       <Scroller>{newest.slice(0, 8).map(a => <Work key={a.slug} a={a} favs={favs} toggle={toggle} sizes="300px" />)}</Scroller>
     </section>
 
+    {REVIEWS.some(r => !r.sample) && <section className="wrap section">
+      <div className="head-row"><h2 className="h2">What buyers say</h2><a className="link" href="#reviews">All reviews<Arrow /></a></div>
+      <ReviewList list={REVIEWS.filter(r => !r.sample).slice(0, 3)} />
+    </section>}
+
     <section className="wrap section">
       <div className="head-row"><h2 className="h2">Find a piece by its colours</h2><a className="link" href="#work">Open the colour search<Arrow /></a></div>
-      <p className="sub">Every artwork’s palette is measured from its photograph. Pick a colour to see the works that carry it.</p>
+      <p className="sub">Every artwork’s colours are measured from its photograph. Pick a colour to see the works with the most of it.</p>
       <div className="swatch-wall">
         {SEARCH_SWATCHES.map(([n, c]) => <a key={c} href={'#work-colour-' + c.slice(1)} style={{ '--c': c }}><b /><span>{n}</span></a>)}
       </div>
@@ -223,7 +268,7 @@ function Home({ favs, toggle }) {
     </section>
   </>
 }
-const SEARCH_SWATCHES = [['Paper white', '#e4e2dc'], ['Graphite', '#7a7874'], ['Charcoal', '#1e1d1c'], ['Earth', '#6a4630'], ['Marigold', '#e0a12e'], ['Rose', '#d2557e'], ['Violet', '#6d4f9e'], ['Indigo', '#283a8c'], ['Sky', '#4a9fd6'], ['Teal', '#1f6f73'], ['Leaf', '#5f9e3c'], ['Forest', '#24452e']]
+const SEARCH_SWATCHES = [['White', '#ecebe6'], ['Grey', '#8a8884'], ['Black', '#1c1b1a'], ['Brown', '#6e4a30'], ['Yellow', '#ecc531'], ['Orange', '#e57f2a'], ['Red', '#c9302c'], ['Pink', '#df6a98'], ['Purple', '#7a4fa6'], ['Navy', '#263a8a'], ['Blue', '#4a9fd6'], ['Teal', '#1f7476'], ['Green', '#6aa83e'], ['Dark green', '#24452e']]
 
 function Scroller({ children }) {
   const ref = useRef(null)
@@ -236,42 +281,48 @@ function Scroller({ children }) {
 
 /* ---------- collection ---------- */
 function Collection({ favs, toggle, preset }) {
-  const [m, setM] = useState(preset.m || '')
+  const [m, setM] = useState(preset.m || ''), [cat, setCat] = useState(preset.cat || '')
   const [q, setQ] = useState(''), [av, setAv] = useState(''), [sort, setSort] = useState('new')
   const [colour, setColour] = useState(preset.colour || '')
   const [scale, setScale] = useState(false)
-  useEffect(() => { setM(preset.m || ''); setColour(preset.colour || '') }, [preset.m, preset.colour])
+  useEffect(() => { setM(preset.m || ''); setCat(preset.cat || ''); setColour(preset.colour || '') }, [preset.m, preset.cat, preset.colour])
   const list = useMemo(() => {
-    let l = ART.filter(a => (!m || a.m === m) && (!av || a.st === av) && (!q || `${a.t} ${a.d} ${a.mat} ${MEDIA[a.m].name}`.toLowerCase().includes(q.toLowerCase())))
-    if (colour) l = l.map(a => [a, colourScore(a, colour)]).filter(([, s]) => s < 70).sort((x, y) => x[1] - y[1]).map(([a]) => a)
-    else if (sort === 'new') l = [...l].sort((a, b) => (b.date || '0').localeCompare(a.date || '0'))
-    else if (sort === 'az') l = [...l].sort((a, b) => a.t.localeCompare(b.t))
+    let l = ART.filter(a => (!m || a.m === m) && (!cat || a.cat === cat) && (!av || a.st === av) && (!q.trim() || matches(a, q)))
+    if (colour) l = l.map(a => [a, colourShare(a, colour)]).filter(([, s]) => s >= 0.05).sort((x, y) => y[1] - x[1]).map(([a]) => a)
+    else if (sort === 'new') l = [...l].sort(byNewest)
+    else if (sort === 'old') l = [...l].sort(byOldest)
+    else if (sort === 'az') l = [...l].sort(byTitle)
     else { const k = a => a.p || (sort === 'lo' ? 1e9 : -1); l = [...l].sort((a, b) => sort === 'lo' ? k(a) - k(b) : k(b) - k(a)) }
     return l
-  }, [m, q, av, sort, colour])
-  const clear = () => { setM(''); setQ(''); setAv(''); setColour(''); location.hash = 'work' }
+  }, [m, cat, q, av, sort, colour])
+  const clear = () => { setM(''); setCat(''); setQ(''); setAv(''); setColour(''); location.hash = 'work' }
+  const pickM = v => { setM(v); setCat('') }
   const maxW = hasSizes ? Math.max(...ART.map(a => a.w)) : 1
+  const undated = list.filter(a => !a.date).length
   return <section className="wrap section first">
-    <h1 className="h1">{m ? MEDIA[m].long : 'The collection'}</h1>
+    <h1 className="h1">{cat ? ACRYLIC_CATS[cat] : m ? MEDIA[m].long : 'The collection'}</h1>
     <p className="sub">{ART.length} original works in pencil, charcoal, acrylic and ink. Open any piece to see it larger, look closer, and switch between photographs.</p>
     <div className="tools">
       <div className="seg" role="group" aria-label="Medium">
-        {[['', 'All'], ['pencil', 'Pencil'], ['charcoal', 'Charcoal'], ['acrylic', 'Acrylic'], ['ink', 'Mandala']].map(([v, n]) => <button key={v} type="button" aria-pressed={m === v} onClick={() => setM(v)}>{n}</button>)}
+        {[['', 'All'], ['pencil', 'Pencil'], ['charcoal', 'Charcoal'], ['acrylic', 'Acrylic'], ['ink', 'Mandala']].map(([v, n]) => <button key={v} type="button" aria-pressed={m === v} onClick={() => pickM(v)}>{n}</button>)}
       </div>
-      <label className="search"><span className="sr">Search</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M16 16l4.5 4.5" stroke="currentColor" strokeWidth="1.6" /></svg><input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search: Shiva, horse, flowers, temple…" /></label>
+      <label className="search"><span className="sr">Search</span><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M16 16l4.5 4.5" stroke="currentColor" strokeWidth="1.6" /></svg><input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Search: Shiva, animals, flowers, temple…" /></label>
       <label className="sel"><span className="sr">Availability</span><select value={av} onChange={e => setAv(e.target.value)}><option value="">Any availability</option><option>Available</option><option>Sold</option><option>Not for sale</option></select></label>
-      <label className="sel"><span className="sr">Sort</span><select value={sort} onChange={e => setSort(e.target.value)} disabled={!!colour}><option value="new">Newest first</option><option value="az">Title, A to Z</option>{hasPrices && <><option value="lo">Price, low to high</option><option value="hi">Price, high to low</option></>}</select></label>
+      <label className="sel"><span className="sr">Sort</span><select value={sort} onChange={e => setSort(e.target.value)} disabled={!!colour}><option value="new">Newest first</option><option value="old">Oldest first</option><option value="az">Title, A to Z</option>{hasPrices && <><option value="lo">Price, low to high</option><option value="hi">Price, high to low</option></>}</select></label>
       {hasSizes && <div className="seg" role="group" aria-label="View">
         <button type="button" aria-pressed={!scale} onClick={() => setScale(false)}>Grid</button>
         <button type="button" aria-pressed={scale} onClick={() => setScale(true)}>True scale</button>
       </div>}
     </div>
+    {m === 'acrylic' && <div className="subseg" role="group" aria-label="Acrylic sections">
+      {[['', 'All acrylic'], ...Object.entries(ACRYLIC_CATS)].map(([v, n]) => <button key={v} type="button" aria-pressed={cat === v} onClick={() => setCat(v)}>{n}<span>{ART.filter(a => a.m === 'acrylic' && (!v || a.cat === v)).length}</span></button>)}
+    </div>}
     <div className="colour-pick" role="group" aria-label="Search by colour">
       <span className="label">By colour</span>
       {SEARCH_SWATCHES.map(([n, c]) => <button key={c} type="button" style={{ '--c': c }} aria-pressed={colour === c} aria-label={n} title={n} onClick={() => setColour(colour === c ? '' : c)}><b /></button>)}
       {colour && <button type="button" className="link" onClick={() => setColour('')}>Clear colour</button>}
     </div>
-    <p className="count" aria-live="polite">{list.length === 1 ? '1 artwork' : `${list.length} artworks`}{colour ? ', closest colour match first' : ''}</p>
+    <p className="count" aria-live="polite">{list.length === 1 ? '1 artwork' : `${list.length} artworks`}{colour ? `, most ${SEARCH_SWATCHES.find(x => x[1] === colour)[0].toLowerCase()} first` : sort === 'new' || sort === 'old' ? (undated && undated < list.length ? `. ${undated === 1 ? '1 work' : `${undated} works`} without a date ${undated === 1 ? 'is' : 'are'} listed after the dated ones.` : '') : ''}</p>
     {list.length === 0 ? <div className="empty"><p>No artwork matches these filters.</p><button className="btn" type="button" onClick={clear}>Show all artwork</button></div>
       : scale && hasSizes ? <div className="scale">{list.map(a => <a key={a.slug} href={'#art-' + a.slug} className="scale-item" style={{ width: `calc(${a.w / maxW} * var(--unit))` }}><img src={src(a.img, true)} alt={a.t} loading="lazy" style={{ aspectRatio: 1 / ratio(a) }} /><span>{a.t}<br /><em>{size(a)}</em></span></a>)}</div>
         : <div className="grid">{list.map(a => <Work key={a.slug} a={a} favs={favs} toggle={toggle} />)}</div>}
@@ -294,20 +345,26 @@ function Loupe({ a, img }) {
 function Detail({ slug, favs, toggle }) {
   const a = bySlug(slug)
   const [vi, setVi] = useState(0)
-  useEffect(() => setVi(0), [slug])
+  const [frame, setFrame] = useState(false), [fc, setFc] = useState(FRAMING.colours[0])
+  useEffect(() => { setVi(0); setFrame(false); setFc(FRAMING.colours[0]) }, [slug])
   if (!a) return <section className="wrap section first"><div className="empty"><p>That artwork is not in the collection.</p><a className="btn" href="#work">Back to the collection</a></div></section>
   const i = ART.indexOf(a), pv = ART[(i - 1 + ART.length) % ART.length], nx = ART[(i + 1) % ART.length]
   const on = favs.includes(a.slug)
   const view = a.views[vi] || a.views[0]
   const crops = [['The surface', '30% 30%'], ['At the edge', '8% 86%'], ['Where the light falls', '72% 22%']]
   const related = ART.filter(x => x.m === a.m && x.slug !== a.slug).slice(0, 3)
-  const enquire = `Hello ${ARTIST.name}, I would like to buy “${a.t}” (${metaLine(a)}). Is it available, what is the size and price, and what would delivery to my city cost?`
-  const similar = { acrylic: 'Acrylic painting of a place', charcoal: a.t.match(/Sai|Baba|poet/i) ? 'Charcoal portrait' : 'Deity drawing', pencil: 'Pencil portrait', ink: 'Gift or special occasion' }[a.m]
+  const n = a.views.length
+  const frameLine = a.framed ? ' It is already framed.' : frame ? ` Please frame it before shipping, in a ${fc.toLowerCase()} frame.` : ''
+  const enquire = `Hello ${ARTIST.name}, I would like to buy “${a.t}” (${metaLine(a)}).${frameLine} Is it available, and what would delivery to my city cost?`
+  const similar = { acrylic: a.cat === 'animals' ? 'Pet or animal painting' : 'Acrylic painting of a place', charcoal: a.t.match(/Sai|Baba|poet/i) ? 'Charcoal portrait' : 'Deity drawing', pencil: 'Pencil portrait', ink: 'Gift or special occasion' }[a.m]
   return <article className="wrap section first">
     <a className="back link" href={'#work-' + a.m}><Arrow left />{MEDIA[a.m].long}</a>
     <div className="detail">
       <div className="detail-art">
-        <Loupe a={a} img={view.img} />
+        <div className="loupe-box">
+          <Loupe a={a} img={view.img} />
+          {n > 1 && <><button type="button" className="circle vprev" onClick={() => setVi((vi - 1 + n) % n)} aria-label="Previous photograph"><Arrow left /></button><button type="button" className="circle vnext" onClick={() => setVi((vi + 1) % n)} aria-label="Next photograph"><Arrow /></button><span className="vcount">{vi + 1} / {n}</span></>}
+        </div>
         {a.views.length > 1 && <div className="views" role="group" aria-label="Photographs of this artwork">
           {a.views.map((x, k) => <button key={x.img} type="button" aria-pressed={k === vi} onClick={() => setVi(k)}>
             <img src={src(x.img, true)} alt="" style={{ aspectRatio: 1 / ratio(x.img) }} /><span>{x.label}</span>
@@ -320,23 +377,34 @@ function Detail({ slug, favs, toggle }) {
         <h1 className="h1">{a.t}</h1>
         <p className="meta">{metaLine(a)}</p>
         <p className="row-price big"><span className="price">{priceText(a)}</span><Status a={a} /></p>
+        <p className="meta size-line">{size(a) ? `${size(a)} (${(a.w / 2.54).toFixed(1)} × ${(a.h / 2.54).toFixed(1)} in)` : 'Size on request'}{a.framed ? ' · Framed' : ''}</p>
         <p>{a.d}</p>
+        {a.framed ? <p className="frame-note"><b>Framed.</b> Ships ready to hang.</p>
+          : a.st === 'Available' && <fieldset className="framing">
+            <legend>Framing</legend>
+            <label className="check"><input type="checkbox" checked={frame} onChange={e => setFrame(e.target.checked)} /><span>Frame it before shipping <em>{FRAMING.price ? `+ ${inr(FRAMING.price)}` : 'extra charge, quoted with your order'}</em></span></label>
+            {frame && <div className="frame-colours" role="radiogroup" aria-label="Frame colour">
+              {FRAMING.colours.map(c => <label key={c}><input type="radio" name="frame-colour" checked={fc === c} onChange={() => setFc(c)} /><i style={{ '--f': FRAME_HEX[c] || '#999' }} />{c}</label>)}
+            </div>}
+            {frame && a.p && FRAMING.price ? <p className="meta">Total with frame: {inr(a.p + FRAMING.price)}</p> : null}
+          </fieldset>}
         <div className="actions">
           {a.st === 'Available'
-            ? <a className="btn primary" href="#contact" onClick={() => sessionStorage.setItem('k-enquiry', enquire)}>Enquire to buy</a>
-            : <a className="btn primary" href="#contact" onClick={() => sessionStorage.setItem('k-similar', similar)}>Ask for a similar piece</a>}
+            ? <a className="btn primary" href="#personalisations" onClick={() => sessionStorage.setItem('k-enquiry', enquire)}>Enquire to buy</a>
+            : <a className="btn primary" href="#personalisations" onClick={() => sessionStorage.setItem('k-similar', similar)}>Ask for a similar piece</a>}
           <button type="button" className="btn" aria-pressed={on} onClick={() => toggle(a.slug)}><Heart on={on} />{on ? 'Saved' : 'Save'}</button>
         </div>
         <table className="spec"><tbody>
           <tr><th scope="row">Medium</th><td>{MEDIA[a.m].name}</td></tr>
           <tr><th scope="row">Materials</th><td>{a.mat}</td></tr>
           <tr><th scope="row">Size</th><td>{a.w ? `${size(a)} (${(a.w / 2.54).toFixed(1)} × ${(a.h / 2.54).toFixed(1)} in)` : <span className="muted">To be added. Ask and I will measure it for you.</span>}</td></tr>
+          <tr><th scope="row">Framing</th><td>{a.framed ? 'Framed, ready to hang' : 'Unframed. Can be framed before shipping, in a colour you choose.'}</td></tr>
           <tr><th scope="row">Signed</th><td>{a.date ? `${ARTIST.name}, ${when(a)}` : ARTIST.name}</td></tr>
           <tr><th scope="row">Availability</th><td>{a.st}{a.soldTo ? `, ${a.soldTo.toLowerCase()}` : ''}</td></tr>
           <tr><th scope="row">Price</th><td>{a.st === 'Available' ? (a.p ? `${inr(a.p)}, shipping quoted separately` : 'On request') : a.st}</td></tr>
         </tbody></table>
         <h2 className="h4">Colours in this work</h2>
-        <Chart a={a} onPick={c => { location.hash = 'work-colour-' + c.slice(1) }} />
+        <Chart a={a} onPick={c => { location.hash = 'work-colour-' + swatchFor(c).slice(1) }} />
         <p className="note">Measured from the photograph. Tap a colour to find other works that carry it.</p>
       </div>
     </div>
@@ -382,89 +450,86 @@ function About() {
 }
 
 /* ---------- process ---------- */
-const STAGES = [['Initial outline', 'url(#outline)'], ['First tones', 'grayscale(1) contrast(.55) brightness(1.18)'], ['Shading', 'grayscale(1) contrast(.9)'], ['Colour', 'saturate(.45) contrast(.95)'], ['Finished', 'none']]
-function Process() {
-  const ba = bySlug('old-car'), tl = bySlug('stilt-houses-at-dusk'), map = bySlug('world-in-mandalas')
-  const [x, setX] = useState(50)
-  const [frame, setFrame] = useState(0), [playing, setPlaying] = useState(false)
+// Real progress photographs (src/process.json, made from the artist's dated photos).
+const dayName = d => { const [y, m, dd] = d.split('-'); return `${+dd} ${MONTHS[+m - 1]} ${y}` }
+const daysBetween = (a, b) => Math.round((new Date(b) - new Date(a)) / 864e5) + 1
+function Progress({ slug, children }) {
+  const a = bySlug(slug), steps = PROC.steps[slug]
+  const [i, setI] = useState(0), [playing, setPlaying] = useState(false)
+  const strip = useRef(null)
   useEffect(() => {
     if (!playing) return
-    const t = setInterval(() => setFrame(f => { if (f >= STAGES.length - 1) { setPlaying(false); return f } return f + 1 }), 1200)
+    const t = setInterval(() => setI(f => { if (f >= steps.length - 1) { setPlaying(false); return f } return f + 1 }), 900)
     return () => clearInterval(t)
-  }, [playing])
-  const play = () => { if (frame >= STAGES.length - 1) setFrame(0); setPlaying(p => !p) }
-  const mixes = [['#2d55c8', '#f0c419', '#3f8f3a', 'Ultramarine and yellow make the leaf greens'], ['#d2213d', '#f4efe2', '#e98aa6', 'Crimson and white make the gerbera pinks'], ['#e8742a', '#3a3fb8', '#6b5a63', 'Orange and ultramarine make a soft shadow grey'], ['#1d8fbf', '#f4efe2', '#9fd3ea', 'Cerulean and white make the reef water']]
+  }, [playing, steps.length])
+  useEffect(() => { strip.current?.children[i]?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }) }, [i])
+  const play = () => { if (i >= steps.length - 1) setI(0); setPlaying(p => !p) }
+  const first = steps[0].date, last = steps[steps.length - 1].date, s = steps[i]
+  const d = PROC.dims[s.img]
+  return <section className="progress">
+    <div className="progress-head">
+      <div>
+        <h2 className="h2"><a href={'#art-' + slug}>{a.t}</a></h2>
+        <p className="meta">{MEDIA[a.m].long}. {steps.length} photographs taken over {daysBetween(first, last)} days, {dayName(first)} to {dayName(last)}.</p>
+      </div>
+      <a className="link" href={'#art-' + slug}>See the finished drawing<Arrow /></a>
+    </div>
+    <div className={'progress-body' + (children ? ' with-video' : '')}>
+      <div>
+        <div className="progress-frame"><img key={s.img} src={`process/${s.img}.webp`} alt={`${a.t} in progress, ${dayName(s.date)}`} style={{ aspectRatio: d ? d[0] / d[1] : 0.75 }} /></div>
+        <div className="progress-ctl">
+          <button type="button" className="btn primary" onClick={play}>{playing ? 'Pause' : i === steps.length - 1 ? 'Replay' : 'Play time-lapse'}</button>
+          <p className="progress-when"><b>Day {daysBetween(first, s.date)}</b> {dayName(s.date)}<span>Photo {i + 1} of {steps.length}</span></p>
+        </div>
+        <label className="range"><span className="sr">Move through the photographs</span><input type="range" min="0" max={steps.length - 1} value={i} onChange={e => { setPlaying(false); setI(+e.target.value) }} /></label>
+        <div className="progress-strip" ref={strip}>{steps.map((x, k) => <button key={x.img} type="button" aria-pressed={k === i} aria-label={`Photo ${k + 1}, ${dayName(x.date)}`} onClick={() => { setPlaying(false); setI(k) }}><img src={`process/${x.img}-s.webp`} alt="" loading="lazy" /></button>)}</div>
+      </div>
+      {children}
+    </div>
+  </section>
+}
+function Process() {
+  const order = Object.keys(PROC.steps).sort((x, y) => PROC.steps[y][0].date.localeCompare(PROC.steps[x][0].date))
   return <>
     <section className="wrap section first">
       <h1 className="h1">Behind the art</h1>
-      <p className="lead narrow">How a piece grows, from the first light line to the last highlight.</p>
-      <ol className="stages">
-        {[[bySlug('ram-lalla'), 'url(#outline)', 'Initial outline', 'The grid under Ram Lalla is still visible on the paper: proportions are measured square by square before any shading begins.'],
-          [bySlug('vishwaroopa'), 'none', 'Shading stages', 'Graphite goes on in layers, light to dark, until jewels, crowns and folds of cloth stand off the page.'],
-          [bySlug('shirdi-sai-baba'), 'none', 'Charcoal blending', 'Charcoal is smudged into soft rock and shadow, then lifted back out with an eraser where the light falls.'],
-          [bySlug('bouquet-in-a-glass'), 'none', 'Acrylic colour mixing', 'A handful of tubes on the table. Every colour in a painting is mixed from a small set so the whole picture holds together.']].map(([a, fl, h, t]) => <li key={h}>
-          <a className="hang" href={'#art-' + a.slug}><img src={src(a.img, true)} alt={`${h}: ${a.t}`} loading="lazy" style={{ filter: fl }} /></a><h2 className="h4">{h}</h2><p>{t}</p></li>)}
-      </ol>
+      <p className="lead narrow">How a drawing grows on the table, photographed as it happens: the grid, the first outlines, then section by section until the last highlight.</p>
     </section>
-    <section className="tint">
-      <div className="wrap">
-        <h2 className="h2">Halfway, and finished</h2>
-        <p className="sub">Two real photographs of the mandala world map: black line work with the colour partly in, and the finished sheet.</p>
-        <div className="halves">
-          <figure><div className="hang"><img src={src(map.views[1].img)} alt="The mandala map halfway: left side coloured, right side still in black line" loading="lazy" style={{ aspectRatio: 1 / ratio(map.views[1].img) }} /></div><figcaption>Halfway: colour going in</figcaption></figure>
-          <figure><div className="hang"><img src={src(map.img)} alt="The finished mandala world map, fully coloured" loading="lazy" style={{ aspectRatio: 1 / ratio(map.img) }} /></div><figcaption>Finished</figcaption></figure>
-        </div>
-      </div>
-    </section>
-    <section className="wrap section two">
-      <div>
-        <h2 className="h2">Before and after</h2>
-        <div className="ba" style={{ '--x': x + '%' }}>
-          <img src={src(ba.img, true)} alt="Before: the outline drawing" style={{ filter: 'url(#outline)' }} />
-          <img className="after" src={src(ba.img, true)} alt="After: the finished painting" />
-          <i className="knob" aria-hidden="true" />
-        </div>
-        <label className="range"><span>Drag to compare the outline with the finished painting</span><input type="range" min="0" max="100" value={x} onChange={e => setX(+e.target.value)} /></label>
-        <p className="note">The outline is traced from the finished photo. Replace it with a real photo of the pencil drawing on the canvas.</p>
-      </div>
-      <div>
-        <h2 className="h2">Time-lapse</h2>
-        <div className="hang tl"><img src={src(tl.img, true)} alt={`Time-lapse of ${tl.t}: ${STAGES[frame][0]}`} style={{ filter: STAGES[frame][1] }} /></div>
-        <div className="tl-ctl">
-          <button type="button" className="btn primary" onClick={play}>{playing ? 'Pause' : frame === STAGES.length - 1 ? 'Replay' : 'Play time-lapse'}</button>
-          <ol className="tl-steps">{STAGES.map(([n], i) => <li key={n}><button type="button" aria-current={i === frame} onClick={() => { setPlaying(false); setFrame(i) }}>{n}</button></li>)}</ol>
-        </div>
-        <p className="note">Simulated from the finished painting. Replace with a real time-lapse video (MP4) from Instagram.</p>
-      </div>
-    </section>
-    <section className="wrap section two">
-      <div>
-        <h2 className="h2">Colour mixing</h2>
-        <ul className="mix">{mixes.map(([a, b, c, t]) => <li key={t}><span className="dab" style={{ '--c': a }} /><span className="plus">+</span><span className="dab" style={{ '--c': b }} /><span className="plus">=</span><span className="dab big" style={{ '--c': c }} /><span>{t}</span></li>)}</ul>
-        <h3 className="h4">The working palette</h3>
-        <Ramp m="acrylic" big />
-      </div>
-      <div>
-        <h2 className="h2">The workspace</h2>
-        <div className="work-photos">
-          <div className="hang"><img src={src('rooster-and-hen-2', true)} alt="An unstretched canvas drying on the marble table" loading="lazy" /></div>
-          <div className="hang"><img src={src('guinea-pig-2', true)} alt="The guinea pig painting on the same table" loading="lazy" /></div>
-        </div>
-        <p className="note">Canvases are often painted unstretched, flat on the table. Add photos of the desk, easel and materials here.</p>
-      </div>
-    </section>
+    {order.map(slug => <div className="wrap" key={slug}>
+      <Progress slug={slug}>{slug === 'ram-lalla' && <figure className="tl-video">
+        <video src="process/ram-lalla-timelapse.mp4" poster="process/ram-lalla-timelapse.webp" controls playsInline preload="none" />
+        <figcaption>The time-lapse video, from grid to finished drawing</figcaption>
+      </figure>}</Progress>
+    </div>)}
   </>
 }
 
 /* ---------- reviews, journal, faq, contact ---------- */
-function Reviews({ short }) {
-  return <>
-    {!short && <p className="note">Placeholders showing the layout. Replace them with real messages from buyers in src/data.js.</p>}
-    <ul className="reviews">{REVIEWS.map(r => { const a = bySlug(r.slug); return <li key={r.name}>
-      <blockquote>{r.text}</blockquote>
-      <div className="by"><a href={'#art-' + a.slug} className="mount mini"><img src={src(a.img, true)} alt={`Artwork for ${r.name}`} loading="lazy" /></a><p><b>{r.name}</b>{r.place}<br /><span className="meta">{r.kind}</span></p></div>
-    </li> })}</ul>
-  </>
+const KINDS = ['Commissioned portrait', 'Commissioned piece', 'Bought from the collection']
+function ReviewList({ list }) {
+  return <ul className="reviews">{list.map((r, i) => { const a = r.slug && bySlug(r.slug); return <li key={i} className={r.photo ? 'has-photo' : ''}>
+    {r.photo && <figure className="review-photo"><img src={`reviews/${r.photo}.webp`} alt={`${r.name} with ${a ? a.t : 'their artwork'}`} loading="lazy" /></figure>}
+    <p className="kind">{r.kind}</p>
+    <blockquote>{r.text}</blockquote>
+    <div className="by">{a && <a href={'#art-' + a.slug} className="mount mini"><img src={src(a.img, true)} alt={a.t} loading="lazy" /></a>}<p><b>{r.name}</b>{r.place}{a && <><br /><a className="meta" href={'#art-' + a.slug}>{a.t}</a></>}</p></div>
+  </li> })}</ul>
+}
+function Reviews() {
+  const real = REVIEWS.filter(r => !r.sample), all = real.length ? real : REVIEWS
+  const [k, setK] = useState('')
+  const list = all.filter(r => !k || r.kind === k)
+  const photos = all.filter(r => r.photo)
+  return <section className="wrap section first">
+    <h1 className="h1">Reviews and testimonials</h1>
+    <p className="lead narrow">Words, and photographs, from people who commissioned a portrait or brought a piece home.</p>
+    {!real.length && <p className="note">These three are placeholders showing the layout. Real reviews, with photos of buyers and their artwork, will replace them.</p>}
+    {photos.length > 0 && <div className="review-photos">{photos.map((r, i) => <figure key={i}><img src={`reviews/${r.photo}.webp`} alt={`${r.name} with their artwork`} loading="lazy" /><figcaption>{r.name}, {r.place}</figcaption></figure>)}</div>}
+    <div className="subseg" role="group" aria-label="Kind of review">
+      {[['', 'All'], ...KINDS.map(x => [x, x])].map(([v, n]) => <button key={v} type="button" aria-pressed={k === v} onClick={() => setK(v)}>{n}<span>{all.filter(r => !v || r.kind === v).length}</span></button>)}
+    </div>
+    {list.length ? <ReviewList list={list} /> : <p className="note">No reviews of this kind yet.</p>}
+    <p className="review-cta">Bought a piece or commissioned one? <a href="#personalisations">Send a few words and a photo</a>.</p>
+  </section>
 }
 function Journal() {
   return <section className="wrap section first">
@@ -483,7 +548,7 @@ function Faq() {
     <h1 className="h1">Questions</h1>
     <p className="lead">Buying, custom pieces, delivery and payments.</p>
     <div className="faq">{FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</div>
-    <p>Something else? <a href="#contact">Send a message</a>.</p>
+    <p>Something else? <a href="#personalisations">Send a message</a>.</p>
   </section>
 }
 const CUSTOM = ['Pencil portrait', 'Charcoal portrait', 'Deity drawing', 'Pet or animal painting', 'Acrylic painting of a place', 'Mandala artwork', 'Gift or special occasion']
@@ -509,7 +574,7 @@ function Contact() {
     setReady(lines.join('\n'))
   }
   return <section className="wrap section first">
-    <h1 className="h1">Get in touch</h1>
+    <h1 className="h1">Personalisations</h1>
     <p className="lead narrow">Want a drawing of a deity for your home, a portrait of someone you love, a painting of your pet, or one of the pieces in the collection? Tell me a little about it and I’ll reply within two working days.</p>
     <ul className="channels">
       <li><a href={ARTIST.instagram} target="_blank" rel="noopener"><b>Instagram</b><span>{ARTIST.instagramHandle}</span></a></li>
@@ -517,7 +582,7 @@ function Contact() {
       <li><a href={`https://wa.me/${ARTIST.whatsapp}`} target="_blank" rel="noopener"><b>WhatsApp</b><span>{ARTIST.whatsappShow}</span></a></li>
     </ul>
     <div className="form-wrap">
-      <h2 className="h2">Send an enquiry</h2>
+      <h2 className="h2">Ask for a personalised piece</h2>
       {ready ? <Prepared text={ready} subject={`Enquiry: ${f.type}`} onReset={() => setReady('')} /> :
         <form className="form" onSubmit={submit} noValidate>
           <p className="field"><label htmlFor="k-name">Your name</label><input id="k-name" autoComplete="name" value={f.name} onChange={set('name')} aria-invalid={!!err && !f.name.trim()} /></p>
@@ -538,7 +603,7 @@ function Contact() {
               <input id="k-photo" className="sr" type="file" accept="image/*" onChange={e => { const file = e.target.files[0]; if (file) setPhoto({ name: file.name, url: URL.createObjectURL(file) }) }} />
             </div>
           </>}
-          <p className="field full"><label htmlFor="k-msg">{custom ? <>Tell me about it <span className="opt">optional</span></> : 'Your message'}</label><textarea id="k-msg" rows="5" value={f.msg} onChange={set('msg')} placeholder={custom ? 'Who or what it is, the occasion, background, framing, your city' : ''} /></p>
+          <p className="field full"><label htmlFor="k-msg">{custom ? <>Tell me about it <span className="opt">optional</span></> : 'Your message'}</label><textarea id="k-msg" rows="5" value={f.msg} onChange={set('msg')} placeholder={custom ? 'Who or what it is, the occasion, background, framing and frame colour, your city' : ''} /></p>
           <div className="full"><button className="btn primary">Prepare my enquiry</button>{err && <p className="error" role="alert">{err}</p>}</div>
         </form>}
     </div>
@@ -562,19 +627,34 @@ export default function App() {
   if (h.startsWith('art-')) { view = 'work'; page = <Detail slug={h.slice(4)} {...P} /> }
   else if (h.startsWith('work')) {
     view = 'work'
-    const rest = h.slice(5), preset = rest.startsWith('colour-') ? { colour: '#' + rest.slice(7) } : MEDIA[rest] ? { m: rest } : {}
+    const rest = h.slice(5), sub = rest.startsWith('acrylic-') ? rest.slice(8) : ''
+    const preset = rest.startsWith('colour-') ? { colour: '#' + rest.slice(7) } : ACRYLIC_CATS[sub] ? { m: 'acrylic', cat: sub } : MEDIA[rest] ? { m: rest } : {}
     page = <Collection {...P} preset={preset} />
   }
   else page = ({
     about: <About />, process: <Process />,
-    reviews: <section className="wrap section first"><h1 className="h1">Reviews</h1><p className="lead narrow">What clients say about their portraits and paintings.</p><Reviews /></section>,
-    journal: <Journal />, faq: <Faq />, contact: <Contact />,
-    sold: <ListPage title="Sold collection" lead="Works now living in other homes. Ask for a similar piece through the contact page." list={ART.filter(a => a.st === 'Sold')} {...P} empty={<div className="empty"><p>Nothing is marked as sold yet. When a piece sells, set its availability to Sold in src/data.js and it will move here.</p><a className="btn" href="#work">Browse the collection</a></div>} />,
+    reviews: <Reviews />,
+    journal: <Journal />, faq: <Faq />, personalisations: <Contact />, contact: <Contact />,
+    sold: <ListPage title="Sold collection" lead="Works now living in other homes. Ask for a similar piece on the Personalisations page." list={ART.filter(a => a.st === 'Sold')} {...P} empty={<div className="empty"><p>Nothing is marked as sold yet. When a piece sells, set its availability to Sold in src/data.js and it will move here.</p><a className="btn" href="#work">Browse the collection</a></div>} />,
     saved: <ListPage title="Saved artworks" lead="Your shortlist, kept in this browser." list={ART.filter(a => favs.includes(a.slug))} {...P} empty={<div className="empty"><p>Nothing saved yet. Tap the heart on any artwork to keep it here.</p><a className="btn primary" href="#work">Browse the collection</a></div>} />,
   })[h] || (view = 'home', <Home {...P} />)
+  if (h === 'contact') view = 'personalisations'
   useEffect(() => { document.title = h.startsWith('art-') ? `${bySlug(h.slice(4))?.t ?? 'Artwork'}, ${ARTIST.name}` : `K: drawings and paintings by ${ARTIST.name}` }, [h])
+  // Visitor counts (goatcounter.com): one count per page, so each artwork's views show up separately.
+  useEffect(() => {
+    if (!ARTIST.goatcounter || /^(localhost|127\.)/.test(location.hostname)) return
+    if (!window.goatcounter) {
+      window.goatcounter = { no_onload: true }
+      const el = document.createElement('script')
+      el.async = true; el.src = 'https://gc.zgo.at/count.js'; el.dataset.goatcounter = `https://${ARTIST.goatcounter}.goatcounter.com/count`
+      document.head.appendChild(el)
+    }
+    const send = () => window.goatcounter.count({ path: '/' + h, title: document.title })
+    if (window.goatcounter.count) { send(); return }
+    const t = setInterval(() => { if (window.goatcounter.count) { clearInterval(t); send() } }, 300)
+    return () => clearInterval(t)
+  }, [h])
   return <>
-    <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true"><filter id="outline" colorInterpolationFilters="sRGB"><feColorMatrix type="saturate" values="0" /><feConvolveMatrix order="3" kernelMatrix="-1 -1 -1 -1 8 -1 -1 -1 -1" preserveAlpha="true" /><feComponentTransfer><feFuncR type="linear" slope="-5" intercept="1" /><feFuncG type="linear" slope="-5" intercept="1" /><feFuncB type="linear" slope="-5" intercept="1" /></feComponentTransfer></filter></svg>
     <button type="button" className="skip" onClick={() => { const m = document.getElementById('main'); m.focus(); m.scrollIntoView() }}>Skip to content</button>
     <Header view={view} favs={favs} />
     <main id="main" tabIndex={-1} key={h}>{page}</main>

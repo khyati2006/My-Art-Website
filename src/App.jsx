@@ -3,6 +3,7 @@ import { ART, ARTIST, MEDIA, REVIEWS, POSTS, FAQ, ACRYLIC_CATS, FRAMING } from '
 import PAL from './palettes.json'
 import COL from './colours.json'
 import PROC from './process.json'
+import ABOUT_DIMS from './about.json'
 import DIMS from './dims.json'
 
 /* ---------- helpers ---------- */
@@ -181,7 +182,7 @@ function Footer() {
 /* ---------- home ---------- */
 function Home({ favs, toggle }) {
   const month = ART.find(a => a.month)
-  const latest = newest.find(a => !a.month)
+  const latest = newest[0], latestImg = latest.views[1]?.img || latest.img
   const count = m => ART.filter(a => a.m === m).length
   return <>
     <section className="hero wrap">
@@ -213,7 +214,6 @@ function Home({ favs, toggle }) {
               <h3 className="h3"><a href={'#work-' + m}>{md.long}</a></h3>
               <Ramp m={m} big />
               <p>{md.line}</p>
-              {m === 'acrylic' && <p className="subcats">{Object.entries(ACRYLIC_CATS).map(([k, n]) => <a key={k} href={'#work-acrylic-' + k}>{n}<span>{ART.filter(x => x.cat === k).length}</span></a>)}</p>}
               <a className="link" href={'#work-' + m}>{count(m) === 1 ? 'See the work' : `See all ${count(m)} works`}<Arrow /></a>
             </div>
             <div className={'media-thumbs n' + Math.min(list.length, 3)}>
@@ -222,11 +222,12 @@ function Home({ favs, toggle }) {
           </div>
         })}
       </div>
+      <SectionTiles links />
     </section>
 
     <section className="latest">
       <div className="wrap latest-grid">
-        <a href={'#art-' + latest.slug} className="hang"><img src={src(latest.img)} alt={latest.t} loading="lazy" style={{ aspectRatio: 1 / ratio(latest) }} /></a>
+        <a href={'#art-' + latest.slug} className="hang"><img src={src(latestImg)} alt={latest.t} loading="lazy" style={{ aspectRatio: 1 / ratio(latestImg) }} /></a>
         <div>
           <h2 className="h2">Recently finished</h2>
           <h3 className="h3"><a href={'#art-' + latest.slug}>{latest.t}</a></h3>
@@ -280,6 +281,18 @@ function Scroller({ children }) {
 }
 
 /* ---------- collection ---------- */
+// Acrylic sections as picture tiles, so they are easy to find.
+function SectionTiles({ current, onPick, links }) {
+  return <div className="tiles-wrap">
+    <p className="label">Acrylic paintings by subject</p>
+    <div className="tiles">{Object.entries(ACRYLIC_CATS).map(([k, n]) => {
+      const list = ART.filter(a => a.cat === k), cover = list.find(a => a.st === 'Available') || list[0]
+      const inner = <><span className="tile-img"><img src={src(cover.img, true)} alt="" loading="lazy" /></span><span className="tile-t">{n}<em>{list.length} {list.length === 1 ? 'painting' : 'paintings'}</em></span></>
+      return links ? <a key={k} className="tile" href={'#work-acrylic-' + k}>{inner}</a>
+        : <button key={k} type="button" className="tile" aria-pressed={current === k} onClick={() => onPick(current === k ? '' : k)}>{inner}</button>
+    })}</div>
+  </div>
+}
 function Collection({ favs, toggle, preset }) {
   const [m, setM] = useState(preset.m || ''), [cat, setCat] = useState(preset.cat || '')
   const [q, setQ] = useState(''), [av, setAv] = useState(''), [sort, setSort] = useState('new')
@@ -300,8 +313,12 @@ function Collection({ favs, toggle, preset }) {
   const maxW = hasSizes ? Math.max(...ART.map(a => a.w)) : 1
   const undated = list.filter(a => !a.date).length
   return <section className="wrap section first">
-    <h1 className="h1">{cat ? ACRYLIC_CATS[cat] : m ? MEDIA[m].long : 'The collection'}</h1>
-    <p className="sub">{ART.length} original works in pencil, charcoal, acrylic and ink. Open any piece to see it larger, look closer, and switch between photographs.</p>
+    <h1 className="h1">{cat ? ACRYLIC_CATS[cat] : m ? MEDIA[m].long : 'The Collection'}</h1>
+    {m ? <p className="sub">{MEDIA[m].line}</p> : <div className="intro">
+      <p className="lead">A collection of art inspired by colour, nature and devotion. From vibrant acrylic landscapes to detailed charcoal portraits of Hindu deities, each piece is created with patience, expression and a love for the art of bringing ideas to life.</p>
+      <p>Explore my original works in pencil, charcoal, acrylic and ink. Take a closer look at each piece and discover the stories, details and emotions behind every creation.</p>
+    </div>}
+    {(!m || m === 'acrylic') && !colour && !q && <SectionTiles current={cat} onPick={k => { setM('acrylic'); setCat(k) }} />}
     <div className="tools">
       <div className="seg" role="group" aria-label="Medium">
         {[['', 'All'], ['pencil', 'Pencil'], ['charcoal', 'Charcoal'], ['acrylic', 'Acrylic'], ['ink', 'Mandala']].map(([v, n]) => <button key={v} type="button" aria-pressed={m === v} onClick={() => pickM(v)}>{n}</button>)}
@@ -314,9 +331,6 @@ function Collection({ favs, toggle, preset }) {
         <button type="button" aria-pressed={scale} onClick={() => setScale(true)}>True scale</button>
       </div>}
     </div>
-    {m === 'acrylic' && <div className="subseg" role="group" aria-label="Acrylic sections">
-      {[['', 'All acrylic'], ...Object.entries(ACRYLIC_CATS)].map(([v, n]) => <button key={v} type="button" aria-pressed={cat === v} onClick={() => setCat(v)}>{n}<span>{ART.filter(a => a.m === 'acrylic' && (!v || a.cat === v)).length}</span></button>)}
-    </div>}
     <div className="colour-pick" role="group" aria-label="Search by colour">
       <span className="label">By colour</span>
       {SEARCH_SWATCHES.map(([n, c]) => <button key={c} type="button" style={{ '--c': c }} aria-pressed={colour === c} aria-label={n} title={n} onClick={() => setColour(colour === c ? '' : c)}><b /></button>)}
@@ -420,31 +434,53 @@ function Detail({ slug, favs, toggle }) {
 }
 
 /* ---------- about ---------- */
+const EVENTS = [
+  ['College Art Expo', 'Showcased my original paintings at the college art exhibition, sharing my work with fellow artists and art enthusiasts.'],
+  ['Kalarambha 2025', 'Presented and promoted my artwork at a creative exhibition and sales event.'],
+  ['Kathaa', 'Hosted art workshops introducing participants to traditional Indian art forms, including Gond, Pichwai and Warli.'],
+  ['Urban Clin', 'Organised and conducted an art workshop in collaboration with Student Tribe.'],
+  ['Women Leadership Conclave (WLC) 2026', 'Presented my artwork at the conclave, engaging with visitors and showcasing my creative work as part of the event.'],
+]
+const MEDIUMS = [
+  ['Pencil and Graphite', 'For intricate details, delicate shading and realistic sketches.'],
+  ['Charcoal', 'For depth, contrast and expressive drawings, especially of Hindu deities.'],
+  ['Acrylic', 'For vibrant colours and bringing sceneries, flowers, nature and other subjects to life.'],
+  ['Ink and Fine-liner', 'For detailed patterns, mandalas and artwork that requires patience and precision.'],
+]
+const aimg = (n, s) => `about/${n}${s ? '-s' : ''}.webp`
+const aratio = n => { const d = ABOUT_DIMS[n]; return d ? d[0] / d[1] : 1 }
 function About() {
   const dated = ART.filter(a => a.date).map(a => +a.date.slice(0, 4))
   return <section className="wrap section first">
     <div className="about">
-      <figure className="about-img"><div className="hang"><img src={src('bouquet')} alt="A finished acrylic bouquet on the work table with brushes and paint tubes" style={{ aspectRatio: 1 / ratio('bouquet') }} /></div><figcaption className="credit">The work table. Swap this for a photograph of yourself.</figcaption></figure>
+      <figure className="about-img"><div className="hang"><img src={aimg('khyati')} alt={`${ARTIST.name}, the artist`} style={{ aspectRatio: aratio('khyati') }} /></div></figure>
       <div className="prose">
-        <p className="kicker">About the artist</p>
+        <p className="kicker">About the Artist</p>
         <h1 className="h1">{ARTIST.name}</h1>
-        <p className="lead">I draw gods out of the dark and paint the living world in colour. Charcoal and pencil for temples, deities and faces; acrylic for forests, rivers, flowers and animals; fine-liner for mandalas that take weeks to fill.</p>
-        <div className="facts"><p><b>{ART.length}</b>Works on this site</p><p><b>{Math.min(...dated)}</b>Earliest signed piece here</p><p><b>4</b>Mediums</p></div>
-        <p className="note">The text below is a starting draft written from the artworks. Rewrite it in your own words.</p>
-        <h2 className="h3">The journey</h2>
-        <p>The earliest signed drawing here is Vishwaroopa, from October 2021: a graphite study of a hundred hands and jewels. From there the drawings grew darker and bolder, into charcoal temple scenes, and the paintings grew brighter, into canvases full of light.</p>
-        <h2 className="h3">Favourite mediums</h2>
-        <p>Charcoal and white on black paper for deities, because light drawn on dark looks like a lamp in a shrine. Graphite for the finest detail. Acrylic for fur, feathers, petals and water. Fine-liner and markers for mandalas.</p>
-        <h2 className="h3">What inspires the work</h2>
-        <p>Temple towers and carved arches, the faces of saints, animals that look straight back at you, and places that feel calm: a stream, a sunflower field, a path through the woods.</p>
-        <blockquote>Draw the light, and let the dark hold it.</blockquote>
-        <h2 className="h3">Exhibitions, workshops and achievements</h2>
-        <p className="note">Add real entries here: exhibitions, competitions, workshops taught or attended, and any prizes.</p>
-        <ol className="timeline">
-          <li><time>Year</time><span>Exhibition or award, place</span></li>
-          <li><time>Year</time><span>Workshop, place</span></li>
-        </ol>
+        <p className="lead">I am an artist who finds inspiration in the beauty of nature, the richness of Indian art and the stories that can be told through a painting. My work ranges from detailed pencil and charcoal sketches, particularly of Hindu deities, to colourful acrylic paintings inspired by landscapes, flowers and the world around me.</p>
+        <p>For me, every artwork is an opportunity to bring an idea, emotion or moment to life. Whether it is capturing intricate details through a pencil or creating vibrant scenes with acrylics, I enjoy exploring different ways of expressing myself through art.</p>
+        <div className="facts"><p><b>{ART.length}</b>Original artworks</p><p><b>{Math.min(...dated)}</b>Earliest signed artwork</p><p><b>{Object.keys(MEDIA).length}</b>Artistic mediums</p></div>
+        <h2 className="h3">The Journey</h2>
+        <p>My journey with art began when I was just six years old. What started as a childhood interest gradually grew into a passion that has stayed with me over the years. Drawing became my way of expressing creativity, exploring ideas and bringing the things I admired to life.</p>
+        <p>As I grew older, so did my love for art. I began experimenting with different mediums, moving from pencil sketches to charcoal drawings, acrylic paintings and detailed ink work. Each new medium opened up a different way for me to express myself.</p>
+        <p>One of my earliest signed artworks, <a href="#art-vishwaroopa">Vishwaroopa</a>, dates back to October 2021. Since then, I have continued to develop my style, explore new subjects and challenge myself with more detailed and expressive pieces.</p>
+        <p>Today, art is more than just a hobby for me. It is something I love creating, sharing and connecting with people through. From exhibiting my paintings at events to conducting art workshops, every experience has made this journey even more meaningful.</p>
+        <p>And this is still a journey I look forward to growing with every new creation.</p>
+        <h2 className="h3">My Favourite Mediums</h2>
+        <p>Each medium allows me to express something different.</p>
+        <dl className="mediums">{MEDIUMS.map(([t, d]) => <div key={t}><dt>{t}</dt><dd>{d}</dd></div>)}</dl>
+        <h2 className="h3">What Inspires Me</h2>
+        <p>I find inspiration in the world around me and in the subjects that hold meaning for me. The beauty of nature, colourful landscapes, flowers, animals and peaceful scenery often find their way onto my canvases.</p>
+        <p>I am equally drawn to Hindu mythology and devotional art, where intricate details and expressions allow me to explore my creativity in a different way.</p>
+        <p>For me, art is about noticing the little details, finding beauty in different forms and turning inspiration into something that can be shared with others.</p>
+        <blockquote>Every artwork begins with an idea, but comes to life through patience, passion and imagination.</blockquote>
       </div>
+    </div>
+    <div className="events">
+      <h2 className="h2">Exhibitions, Workshops and Achievements</h2>
+      <p className="lead narrow">Being involved in art events has allowed me to share my work, connect with other art enthusiasts and introduce more people to different art forms.</p>
+      <ol className="timeline">{EVENTS.map(([t, d]) => <li key={t}><b>{t}</b><span>{d}</span></li>)}</ol>
+      <div className="stall">{[1, 2, 3, 4].map(i => <div key={i} className="hang"><img src={aimg('stall-' + i, true)} srcSet={`${aimg('stall-' + i, true)} 640w, ${aimg('stall-' + i)} 1600w`} sizes="(max-width: 700px) 90vw, 45vw" alt="Khyati’s artwork on display at an exhibition stall" loading="lazy" style={{ aspectRatio: aratio('stall-' + i) }} /></div>)}</div>
     </div>
   </section>
 }
@@ -462,10 +498,12 @@ function Progress({ slug, children }) {
     const t = setInterval(() => setI(f => { if (f >= steps.length - 1) { setPlaying(false); return f } return f + 1 }), 900)
     return () => clearInterval(t)
   }, [playing, steps.length])
-  useEffect(() => { strip.current?.children[i]?.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' }) }, [i])
+  // Load every photo up front so the time-lapse never waits for one.
+  useEffect(() => { steps.forEach(x => { const im = new Image(); im.src = `process/${x.img}.webp` }) }, [steps])
+  // Keep the current thumbnail in view by scrolling the strip only (never the page).
+  useEffect(() => { const el = strip.current, b = el?.children[i]; if (b) el.scrollTo({ left: b.offsetLeft - el.clientWidth / 2 + b.clientWidth / 2, behavior: 'smooth' }) }, [i])
   const play = () => { if (i >= steps.length - 1) setI(0); setPlaying(p => !p) }
   const first = steps[0].date, last = steps[steps.length - 1].date, s = steps[i]
-  const d = PROC.dims[s.img]
   return <section className="progress">
     <div className="progress-head">
       <div>
@@ -476,7 +514,7 @@ function Progress({ slug, children }) {
     </div>
     <div className={'progress-body' + (children ? ' with-video' : '')}>
       <div>
-        <div className="progress-frame"><img key={s.img} src={`process/${s.img}.webp`} alt={`${a.t} in progress, ${dayName(s.date)}`} style={{ aspectRatio: d ? d[0] / d[1] : 0.75 }} /></div>
+        <div className="progress-frame">{steps.map((x, k) => <img key={x.img} src={`process/${x.img}.webp`} alt={k === i ? `${a.t} in progress, ${dayName(x.date)}` : ''} aria-hidden={k !== i} className={k === i ? 'on' : ''} loading={k < 2 ? 'eager' : 'lazy'} />)}</div>
         <div className="progress-ctl">
           <button type="button" className="btn primary" onClick={play}>{playing ? 'Pause' : i === steps.length - 1 ? 'Replay' : 'Play time-lapse'}</button>
           <p className="progress-when"><b>Day {daysBetween(first, s.date)}</b> {dayName(s.date)}<span>Photo {i + 1} of {steps.length}</span></p>
@@ -492,8 +530,9 @@ function Process() {
   const order = Object.keys(PROC.steps).sort((x, y) => PROC.steps[y][0].date.localeCompare(PROC.steps[x][0].date))
   return <>
     <section className="wrap section first">
-      <h1 className="h1">Behind the art</h1>
-      <p className="lead narrow">How a drawing grows on the table, photographed as it happens: the grid, the first outlines, then section by section until the last highlight.</p>
+      <h1 className="h1">Behind the Art</h1>
+      <p className="lead narrow">Every artwork has a story that begins long before the final piece comes together. From the first pencil strokes and rough outlines to layers of charcoal, delicate details and the final touches of colour, this is where you get a glimpse into my creative process.</p>
+      <p className="narrow">Explore the little moments behind each creation — the ideas, experiments, techniques and hours of patience that go into bringing my artwork to life. Because sometimes, the beauty of a piece lies just as much in the journey of creating it as in the finished artwork.</p>
     </section>
     {order.map(slug => <div className="wrap" key={slug}>
       <Progress slug={slug}>{slug === 'ram-lalla' && <figure className="tl-video">
@@ -519,22 +558,48 @@ function Reviews() {
   const [k, setK] = useState('')
   const list = all.filter(r => !k || r.kind === k)
   const photos = all.filter(r => r.photo)
-  return <section className="wrap section first">
-    <h1 className="h1">Reviews and testimonials</h1>
-    <p className="lead narrow">Words, and photographs, from people who commissioned a portrait or brought a piece home.</p>
-    {!real.length && <p className="note">These three are placeholders showing the layout. Real reviews, with photos of buyers and their artwork, will replace them.</p>}
-    {photos.length > 0 && <div className="review-photos">{photos.map((r, i) => <figure key={i}><img src={`reviews/${r.photo}.webp`} alt={`${r.name} with their artwork`} loading="lazy" /><figcaption>{r.name}, {r.place}</figcaption></figure>)}</div>}
-    <div className="subseg" role="group" aria-label="Kind of review">
-      {[['', 'All'], ...KINDS.map(x => [x, x])].map(([v, n]) => <button key={v} type="button" aria-pressed={k === v} onClick={() => setK(v)}>{n}<span>{all.filter(r => !v || r.kind === v).length}</span></button>)}
-    </div>
-    {list.length ? <ReviewList list={list} /> : <p className="note">No reviews of this kind yet.</p>}
-    <p className="review-cta">Bought a piece or commissioned one? <a href="#personalisations">Send a few words and a photo</a>.</p>
-  </section>
+  const share = `Hello ${ARTIST.name}, I would like to share a few words about my artwork: `
+  return <>
+    <section className="wrap section first reviews-top">
+      <div>
+        <h1 className="h1">Reviews and Testimonials</h1>
+        <p className="lead">Every artwork finds a special place with someone, and knowing that my creations become a part of their lives makes the journey even more meaningful.</p>
+        <p>Here, I share kind words, feedback and moments from people who have welcomed my artwork into their homes or trusted me with a custom creation. Each experience means a lot to me and inspires me to keep creating.</p>
+      </div>
+      <div className="review-stats">
+        <p><b>{ART.filter(a => a.st === 'Sold').length}</b>Artworks now in other homes</p>
+        <p><b>{EVENTS.length}</b>Exhibitions and workshops</p>
+      </div>
+    </section>
+    {photos.length > 0 && <section className="wrap"><h2 className="h3">With their artwork</h2><div className="review-photos">{photos.map((r, i) => <figure key={i}><img src={`reviews/${r.photo}.webp`} alt={`${r.name} with their artwork`} loading="lazy" /><figcaption>{r.name}, {r.place}</figcaption></figure>)}</div></section>}
+    <section className="wrap section">
+      {!real.length && <p className="note sample-note">The three cards below are placeholders showing how reviews will look. They will be replaced with real words and photos from buyers.</p>}
+      <div className="subseg" role="group" aria-label="Kind of review">
+        {[['', 'All'], ...KINDS.map(x => [x, x])].map(([v, n]) => <button key={v} type="button" aria-pressed={k === v} onClick={() => setK(v)}>{n}<span>{all.filter(r => !v || r.kind === v).length}</span></button>)}
+      </div>
+      {list.length ? <ul className="rcards">{list.map((r, i) => { const a = r.slug && bySlug(r.slug); return <li key={i} className={r.sample ? 'sample' : ''}>
+        {r.photo ? <img className="rc-img" src={`reviews/${r.photo}.webp`} alt={`${r.name} with ${a ? a.t : 'their artwork'}`} loading="lazy" />
+          : a && <a href={'#art-' + a.slug} className="rc-art"><img src={src(a.img, true)} alt={a.t} loading="lazy" /></a>}
+        <div className="rc-body">
+          <p className="kind">{r.kind}</p>
+          <blockquote>{r.text}</blockquote>
+          <p className="rc-by"><b>{r.name}</b>{r.place}{a && <> · <a href={'#art-' + a.slug}>{a.t}</a></>}</p>
+        </div>
+      </li> })}</ul> : <p className="note">No reviews of this kind yet.</p>}
+    </section>
+    <section className="wrap section">
+      <div className="share-box">
+        <div><h2 className="h3">Have one of my artworks?</h2><p>I would love to hear how it is doing in its new home. Send a few words and, if you like, a photo of you with it.</p></div>
+        <div className="actions"><a className="btn primary" href={`https://wa.me/${ARTIST.whatsapp}?text=${encodeURIComponent(share)}`} target="_blank" rel="noopener">Share on WhatsApp</a><a className="btn" href={`mailto:${ARTIST.email}?subject=${encodeURIComponent('A review of my artwork')}`}>Send by email</a></div>
+      </div>
+    </section>
+  </>
 }
 function Journal() {
   return <section className="wrap section first">
     <h1 className="h1">Journal</h1>
-    <p className="lead narrow">Notes from the studio on technique and the stories behind the work.</p>
+    <p className="lead narrow">A collection of thoughts, inspirations and stories from my artistic journey. From exploring the nuances of different techniques and experimenting with various mediums to sharing the inspiration and meaning behind my creations.</p>
+    <p className="narrow">An intimate glimpse into the creative process, the ideas that take shape in the studio and the little details that make each artwork unique.</p>
     <p className="note">Draft notes written from the artworks. Edit them in your own words before publishing.</p>
     <div className="posts">{POSTS.map(p => { const a = bySlug(p.art); return <article key={p.slug} className="post" id={p.slug}>
       <a href={'#art-' + a.slug} className="mount"><img src={src(a.img, true)} alt={a.t} loading="lazy" /></a>
@@ -556,13 +621,14 @@ const TOPICS = ['Buying an artwork from the collection', ...CUSTOM, 'Workshop', 
 function Contact() {
   const [f, setF] = useState(() => {
     const m = sessionStorage.getItem('k-enquiry'), similar = sessionStorage.getItem('k-similar')
-    return { name: '', contact: '', type: m ? TOPICS[0] : similar ? similar : CUSTOM[0], size: 'A4 (21 × 29.7 cm)', budget: '₹5,000 – ₹10,000', date: '', msg: m || '' }
+    return { name: '', contact: '', type: m ? TOPICS[0] : similar ? similar : CUSTOM[0], size: 'A4 (21 × 29.7 cm)', budget: '₹5,000 – ₹10,000', date: '', msg: m || '', frame: m && /frame it before shipping|in a [a-z ]+ frame/i.test(m) ? 'yes' : 'no', fc: FRAMING.colours[0] }
   })
   useEffect(() => { sessionStorage.removeItem('k-enquiry'); sessionStorage.removeItem('k-similar') }, [])
   const [photo, setPhoto] = useState(null), [err, setErr] = useState(''), [ready, setReady] = useState('')
   useEffect(() => () => photo && URL.revokeObjectURL(photo.url), [photo])
   const set = k => e => setF({ ...f, [k]: e.target.value })
   const custom = CUSTOM.includes(f.type)
+  const canFrame = custom || f.type === TOPICS[0]
   const submit = e => {
     e.preventDefault()
     if (!f.name.trim() || !f.contact.trim()) { setErr('Add your name and an email address or phone number so I can reply.'); return }
@@ -570,19 +636,26 @@ function Contact() {
     setErr('')
     const lines = [`Enquiry: ${f.type}`, `Name: ${f.name}`, `Contact: ${f.contact}`]
     if (custom) lines.push(`Preferred size: ${f.size}`, `Budget: ${f.budget}`, `Needed by: ${f.date || 'Flexible'}`, `Reference photo: ${photo ? photo.name + ' (attach it when you send)' : 'Will send separately'}`)
+    if (canFrame) lines.push(`Framing: ${f.frame === 'yes' ? `Yes, ${f.fc.toLowerCase()} frame${FRAMING.price ? ` (+${inr(FRAMING.price)})` : ''}` : 'No frame'}`)
     lines.push('', f.msg.trim() || 'No extra details yet.')
     setReady(lines.join('\n'))
   }
   return <section className="wrap section first">
-    <h1 className="h1">Personalisations</h1>
-    <p className="lead narrow">Want a drawing of a deity for your home, a portrait of someone you love, a painting of your pet, or one of the pieces in the collection? Tell me a little about it and I’ll reply within two working days.</p>
+    <h1 className="h1">Commission a Personalised Artwork</h1>
+    <div className="intro">
+      <p className="lead">Some moments, memories and inspirations deserve to be captured in a way that is uniquely yours.</p>
+      <p>Whether you are looking for a detailed portrait, a devotional painting of a beloved deity, a cherished pet portrait or an original piece inspired by your imagination, I would love to bring your vision to life.</p>
+      <p><b>Have an idea in mind? I'd love to hear from you.</b></p>
+      <p>Fill out the commission enquiry form with your requirements, preferred medium and any reference images. I'll get in touch within two working days to discuss your idea and take it forward.</p>
+      <p className="sign">Let's create something meaningful, just for you.</p>
+    </div>
     <ul className="channels">
       <li><a href={ARTIST.instagram} target="_blank" rel="noopener"><b>Instagram</b><span>{ARTIST.instagramHandle}</span></a></li>
       <li><a href={`mailto:${ARTIST.email}`}><b>Email</b><span>{ARTIST.email}</span></a></li>
       <li><a href={`https://wa.me/${ARTIST.whatsapp}`} target="_blank" rel="noopener"><b>WhatsApp</b><span>{ARTIST.whatsappShow}</span></a></li>
     </ul>
     <div className="form-wrap">
-      <h2 className="h2">Ask for a personalised piece</h2>
+      <h2 className="h2">Commission enquiry form</h2>
       {ready ? <Prepared text={ready} subject={`Enquiry: ${f.type}`} onReset={() => setReady('')} /> :
         <form className="form" onSubmit={submit} noValidate>
           <p className="field"><label htmlFor="k-name">Your name</label><input id="k-name" autoComplete="name" value={f.name} onChange={set('name')} aria-invalid={!!err && !f.name.trim()} /></p>
@@ -603,6 +676,13 @@ function Contact() {
               <input id="k-photo" className="sr" type="file" accept="image/*" onChange={e => { const file = e.target.files[0]; if (file) setPhoto({ name: file.name, url: URL.createObjectURL(file) }) }} />
             </div>
           </>}
+          {canFrame && <fieldset className="field full framing">
+            <legend>Framing</legend>
+            <label className="check"><input type="checkbox" checked={f.frame === 'yes'} onChange={e => setF({ ...f, frame: e.target.checked ? 'yes' : 'no' })} /><span>Frame it before shipping <em>{FRAMING.price ? `+ ${inr(FRAMING.price)}` : 'Extra charge, quoted with your order'}</em></span></label>
+            {f.frame === 'yes' && <div className="frame-colours" role="radiogroup" aria-label="Frame colour">
+              {FRAMING.colours.map(c => <label key={c}><input type="radio" name="form-frame-colour" checked={f.fc === c} onChange={() => setF({ ...f, fc: c })} /><i style={{ '--f': FRAME_HEX[c] || '#999' }} />{c}</label>)}
+            </div>}
+          </fieldset>}
           <p className="field full"><label htmlFor="k-msg">{custom ? <>Tell me about it <span className="opt">optional</span></> : 'Your message'}</label><textarea id="k-msg" rows="5" value={f.msg} onChange={set('msg')} placeholder={custom ? 'Who or what it is, the occasion, background, framing and frame colour, your city' : ''} /></p>
           <div className="full"><button className="btn primary">Prepare my enquiry</button>{err && <p className="error" role="alert">{err}</p>}</div>
         </form>}
